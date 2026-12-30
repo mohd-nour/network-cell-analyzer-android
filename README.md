@@ -65,10 +65,9 @@ adb shell am start -n com.example.netcellanalyzer/.SampleActivity --es case radi
 
 This began as a project for the EECE 451 course at the American University of Beirut. The original code is still here, under the tag [`v1.0`](../../tree/v1.0).
 
-| 1.0, February 2023 | 1.1, December 2026 | 2.0, December 2026 |
-|:---:|:---:|:---:|
-| <img src="docs/before.png" width="230" alt="The original app"> | <img src="docs/after.png" width="230" alt="Version 1.1, the same screen repaired"> | <img src="docs/radio.webp" width="230" alt="Version 2.0, the field radio"> |
-| The course project | The same screen, with its faults fixed and 5G added | Rebuilt as a field radio, with surveys and comparison |
+| Original university project | Remaster |
+|:---:|:---:|
+| <img src="docs/original.webp" width="260" alt="The original app, with live cell readings and average charts"> | <img src="docs/radio.webp" width="260" alt="The remaster, built as a field radio"> |
 
 An update keeps the history saved by earlier versions.
 
