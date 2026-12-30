@@ -16,25 +16,13 @@ import android.telephony.CellInfoTdscdma;
 import android.telephony.CellInfoWcdma;
 import android.telephony.CellSignalStrengthNr;
 
-import java.util.List;
-
-/** Turns what Android reports about the connected cell into a {@link Reading}. */
+/** Turns what Android reports about a cell into a {@link Reading}. */
 public final class CellReader {
     private CellReader() {}
 
-    /** Returns the connected cell, or null when there is none or it has no signal value. */
-    public static Reading read(List<CellInfo> cells, String operator, String timestamp) {
-        if (cells == null) return null;
-        for (CellInfo cell : cells) {
-            if (!cell.isRegistered()) continue;
-            Reading reading = read(cell, operator, timestamp);
-            if (reading != null) return reading;
-        }
-        return null;
-    }
-
+    /** Returns null when the cell has no usable signal value. */
     @SuppressLint("NewApi") // each newer class is only reached behind its version check
-    private static Reading read(CellInfo cell, String operator, String time) {
+    static Reading read(CellInfo cell, String operator, String time) {
         if (cell instanceof CellInfoLte) {
             CellInfoLte lte = (CellInfoLte) cell;
             CellIdentityLte id = lte.getCellIdentity();
@@ -68,7 +56,7 @@ public final class CellReader {
             CellInfoGsm gsm = (CellInfoGsm) cell;
             CellIdentityGsm id = gsm.getCellIdentity();
             return make(operator, gsm.getCellSignalStrength().getDbm(), null, "GSM",
-                    Bands.fromArfcn(id.getArfcn()), known(id.getCid()), time);
+                    Bands.fromArfcn(id.getArfcn(), Build.VERSION.SDK_INT >= 28 ? id.getMccString() : null), known(id.getCid()), time);
         }
         if (cell instanceof CellInfoCdma) {
             CellInfoCdma cdma = (CellInfoCdma) cell;

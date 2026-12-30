@@ -1,13 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_700">#58508D</color>
-    <color name="white">#FFFFFF</color>
-    <color name="background">#FFFFFF</color>
-    <color name="text">#1B1A21</color>
-    <color name="text_secondary">#66646F</color>
-    <color name="track">#E9E7F0</color>
-    <color name="chart_purple">#58508D</color>
-    <color name="chart_pink">#BC5090</color>
-    <color name="chart_coral">#FF6361</color>
-    <color name="chart_amber">#FFA600</color>
+    <color name="body">#D8DCDA</color>
 </resources>

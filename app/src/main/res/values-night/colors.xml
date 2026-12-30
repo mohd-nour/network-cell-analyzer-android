@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="background">#141318</color>
-    <color name="text">#ECEAF2</color>
-    <color name="text_secondary">#A9A6B5</color>
-    <color name="track">#2C2A35</color>
-    <color name="chart_purple">#8C82D0</color>
-    <color name="chart_pink">#D66FAB</color>
-</resources>

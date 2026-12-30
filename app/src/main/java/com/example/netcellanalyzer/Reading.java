@@ -21,6 +21,12 @@ public class Reading {
         this.timestamp = timestamp;
     }
 
+    /** The operator's name exactly as the phone gives it. */
+    public static String displayName(String operator) {
+        String name = operator == null ? "" : operator.trim();
+        return name.isEmpty() ? "Unknown" : name;
+    }
+
     /** 2 to 5, or 0 when the type is unknown. Also understands the names saved by version 1.0. */
     public static int generation(String networkType) {
         if (networkType == null) return 0;

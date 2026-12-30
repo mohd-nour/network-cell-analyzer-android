@@ -12,9 +12,16 @@ import java.util.List;
 public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "nca_db";
     private static final String TABLE_NAME = "logs_table";
-    private static final int VERSION = 2;
+    private static final int VERSION = 4;
+    private static DatabaseHelper shared;
 
-    DatabaseHelper(Context context) {
+    /** One connection for the whole app, because the screen and the recorder write at once. */
+    static synchronized DatabaseHelper get(Context context) {
+        if (shared == null) shared = new DatabaseHelper(context.getApplicationContext());
+        return shared;
+    }
+
+    private DatabaseHelper(Context context) {
         super(context, DATABASE_NAME, null, VERSION);
     }
 
@@ -30,6 +37,7 @@ public class DatabaseHelper extends SQLiteOpenHelper {
                 "cellid INTEGER, " +
                 "timestamp TEXT)");
         createIndex(db);
+        createSurveys(db);
     }
 
     @Override
@@ -41,6 +49,22 @@ public class DatabaseHelper extends SQLiteOpenHelper {
             db.execSQL("DELETE FROM " + TABLE_NAME + " WHERE signalPower >= 0");
             createIndex(db);
         }
+        if (oldVersion < 3) createSurveys(db);
+        else if (oldVersion < 4) db.execSQL("ALTER TABLE sessions ADD COLUMN name TEXT");
+    }
+
+    /**
+     * Times are milliseconds since 1970. For a route, x and y are longitude and latitude. On a floor
+     * plan they run from 0 to 1 across the picture. No signal is saved as a point without a dbm.
+     */
+    private void createSurveys(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE sessions(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, " +
+                "started INTEGER NOT NULL, ended INTEGER, plan TEXT, name TEXT)");
+        db.execSQL("CREATE TABLE points(id INTEGER PRIMARY KEY, session INTEGER NOT NULL, " +
+                "time INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL, accuracy REAL, " +
+                "operator TEXT, dbm INTEGER, snr INTEGER, generation INTEGER, band INTEGER, " +
+                "cellid INTEGER, code INTEGER)");
+        db.execSQL("CREATE INDEX points_session ON points(session)");
     }
 
     private void createIndex(SQLiteDatabase db) {
@@ -59,23 +83,13 @@ public class DatabaseHelper extends SQLiteOpenHelper {
         getWritableDatabase().insert(TABLE_NAME, null, values);
     }
 
-    /** The first and last minute with a reading, as "yyyy-MM-dd HH:mm", or null when empty. */
-    public String[] getRange() {
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT substr(MIN(timestamp), 1, 16), " +
-                "substr(MAX(timestamp), 1, 16) FROM " + TABLE_NAME, null)) {
-            c.moveToFirst();
-            return c.isNull(0) ? null : new String[]{c.getString(0), c.getString(1)};
-        }
-    }
-
-    /** Readings from the start of one minute to the end of another. The order does not matter. */
-    public List<Reading> getReadings(String minuteA, String minuteB) {
-        boolean ordered = minuteA.compareTo(minuteB) <= 0;
-        String[] range = {(ordered ? minuteA : minuteB) + ":00", (ordered ? minuteB : minuteA) + ":59"};
+    /** Readings from a moment until now, oldest first. The moment is "yyyy-MM-dd HH:mm:ss". */
+    public List<Reading> getReadingsSince(String moment) {
+        String[] range = {moment};
         List<Reading> readings = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT operator, signalPower, sinr, " +
                 "networkType, freqBand, cellid, timestamp FROM " + TABLE_NAME +
-                " WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp", range)) {
+                " WHERE timestamp >= ? ORDER BY timestamp", range)) {
             while (c.moveToNext()) {
                 readings.add(new Reading(c.getString(0), c.getInt(1),
                         c.isNull(2) ? null : (Integer) c.getInt(2), c.getString(3),
