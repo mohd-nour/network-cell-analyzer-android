@@ -1,28 +1,32 @@
 <resources>
     <string name="app_name">NetCellAnalyzer</string>
-    <string name="lte">LTE</string>
     <string name="time_stamp">Time Stamp</string>
     <string name="cell_id">Cell ID</string>
     <string name="frequency_band">Frequency Band</string>
     <string name="snr">SNR</string>
     <string name="real_time_cell_info">REAL-TIME CELL INFO</string>
     <string name="operator">Operator</string>
-    <string name="syncing1">Syncing...</string>
-    <string name="syncing2">Syncing...</string>
-    <string name="syncing3">Syncing...</string>
-    <string name="syncing5">Syncing...</string>
+    <string name="syncing">Syncing…</string>
     <string name="average_info">AVERAGE INFO</string>
-    <string name="pwr_db">__ dB</string>
+    <string name="pwr_db">–– dBm</string>
+    <string name="dbm">%1$s dBm</string>
+    <string name="db">%1$s dB</string>
+    <string name="band">Band %1$d</string>
+    <string name="band_mhz">Band %1$d (%2$d MHz)</string>
+    <string name="not_reported">Not reported</string>
+    <string name="unknown">Unknown</string>
+    <string name="snr_scale">dB, from −10 to 30</string>
     <string name="sync">SYNC</string>
-    <string name="average_op_time">Average Op Time</string>
-    <string name="avg_op_time">AVG OP CONNECTIVITY</string>
-    <string name="avg_time">AVG NTWK CONNECTIVITY</string>
+    <string name="avg_op_time">OPERATOR</string>
+    <string name="avg_time">NETWORK</string>
     <string name="avg_net_time">AVG SNR</string>
     <string name="avg_sig_power">AVG SIGNAL POWER</string>
     <string name="to">to</string>
-    <string-array name="timestamps">
-        <item>Timestamp 1</item>
-        <item>Timestamp 2</item>
-        <item>Timestamp 3</item>
-    </string-array>
+    <string name="no_readings">No readings saved yet. Keep the app open and they will appear here.</string>
+    <string name="no_readings_in_range">No readings between these times.</string>
+    <string name="need_location">Android only shares cell details with apps that can use your precise location. Your readings stay on this phone.</string>
+    <string name="allow">Allow location</string>
+    <string name="location_off">Location is turned off, so Android is hiding the cell details.</string>
+    <string name="turn_on">Turn on location</string>
+    <string name="no_signal">No mobile signal. Check your SIM and airplane mode.</string>
 </resources>

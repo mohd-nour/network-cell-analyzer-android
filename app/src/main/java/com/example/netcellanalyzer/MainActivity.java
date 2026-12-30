@@ -1,497 +1,457 @@
 package com.example.netcellanalyzer;
 
-import android.content.Context;
-import android.graphics.Color;
-import android.net.ConnectivityManager;
+import android.Manifest;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.telephony.CellIdentityLte;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.telephony.CellInfo;
-import android.telephony.CellInfoCdma;
-import android.telephony.CellInfoGsm;
-import android.telephony.CellInfoLte;
-import android.telephony.CellInfoTdscdma;
-import android.telephony.CellInfoWcdma;
-import android.telephony.CellSignalStrengthCdma;
-import android.telephony.CellSignalStrengthGsm;
-import android.telephony.CellSignalStrengthLte;
-import android.telephony.CellSignalStrengthTdscdma;
-import android.telephony.CellSignalStrengthWcdma;
 import android.telephony.TelephonyManager;
-import android.util.Log;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.View;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.location.LocationManagerCompat;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
-import com.razerdp.widget.animatedpieview.AnimatedPieView;
-import com.razerdp.widget.animatedpieview.AnimatedPieViewConfig;
-import com.razerdp.widget.animatedpieview.callback.OnPieSelectListener;
-import com.razerdp.widget.animatedpieview.data.IPieInfo;
-import com.razerdp.widget.animatedpieview.data.SimplePieInfo;
-
+import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends AppCompatActivity {
+    private static final long INTERVAL_MS = 20_000;
 
-    TextView operator;
-    TextView snrtext;
-    TextView frequency;
-    TextView cell;
-    TextView time;
-    TextView textNetworkStrength;
-    TextView NetType;
-    TextView Test;
-    Button sync;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            measure();
+            handler.postDelayed(this, INTERVAL_MS);
+        }
+    };
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ActivityResultLauncher<String[]> permission = registerForActivityResult(
+            new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                asked = true;
+                restart();
+            });
 
-    DatabaseHelper databaseHelper;
-    Spinner spinner;
-    Spinner spinner2;
-    @RequiresApi(api = Build.VERSION_CODES.P)
+    private DatabaseHelper database;
+    private TelephonyManager telephony;
+    private boolean started;
+    private boolean asked;
+
+    private TextView power, type, operator, snr, band, cell, time, notice, empty;
+    private Button noticeButton, sync;
+    private TextView from, to;
+    // Minutes as "yyyy-MM-dd HH:mm". A null pick means the first or the latest reading.
+    private String first, latest, pickedFrom, pickedTo;
+    private boolean drawn;
+
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
         setContentView(R.layout.activity_main);
+        fitSystemBars();
 
-        operator = findViewById(R.id.opEdit);
-        snrtext = findViewById(R.id.snrEdit);
-        frequency = findViewById(R.id.freqEdit);
-        cell = findViewById(R.id.cellidEdit);
-        time = findViewById(R.id.timeEdit);
+        power = findViewById(R.id.power);
+        type = findViewById(R.id.networkType);
+        operator = row(R.id.rowOperator, R.string.operator);
+        snr = row(R.id.rowSnr, R.string.snr);
+        band = row(R.id.rowBand, R.string.frequency_band);
+        cell = row(R.id.rowCell, R.string.cell_id);
+        time = row(R.id.rowTime, R.string.time_stamp);
+        notice = findViewById(R.id.notice);
+        noticeButton = findViewById(R.id.noticeButton);
+        empty = findViewById(R.id.empty);
         sync = findViewById(R.id.syncButton);
-        textNetworkStrength = findViewById(R.id.textView11);
-        NetType = findViewById(R.id.textView12);
-        // Spinner element
-        spinner = (Spinner) findViewById(R.id.spinner);
-        spinner2 = (Spinner) findViewById(R.id.spinner2);
-        loadSpinnerData();
-
-        sync.setOnClickListener(new View.OnClickListener() {
-
-            @Override
-            public void onClick(View arg0) {
-                String date1 = spinner.getSelectedItem().toString();
-                String date2 = spinner2.getSelectedItem().toString();
-                float alfaPercent = databaseHelper.alfaPercent(date1,date2);
-                float touchPercent = 100 - alfaPercent;
-                float twog = databaseHelper.twogPercent(date1,date2);
-                float threeg = databaseHelper.threegPercent(date1,date2);
-                float fourg = 100 - (threeg+twog);
-                float twoSignal = databaseHelper.twogSigPower(date1,date2);
-                float threeSignal = databaseHelper.threegSigPower(date1,date2);
-                float fourSignal = databaseHelper.fourgSigPower(date1,date2);
-                float avgsnr = databaseHelper.averageSnr(date1,date2);
-                drawPie(alfaPercent,touchPercent);
-                drawPie2(twog,threeg,fourg);
-                drawPie3(avgsnr);
-                drawPie4(twoSignal,threeSignal,fourSignal);
-            }
+        from = findViewById(R.id.from);
+        to = findViewById(R.id.to);
+        from.setOnClickListener(v -> pick(true));
+        to.setOnClickListener(v -> pick(false));
+        sync.setOnClickListener(v -> {
+            pickedTo = null;
+            refresh(true);
+            restart();
         });
 
+        if (state != null) {
+            asked = state.getBoolean("asked");
+            pickedFrom = state.getString("from");
+            pickedTo = state.getString("to");
+        }
+        database = new DatabaseHelper(this);
+        telephony = getSystemService(TelephonyManager.class);
+        refresh(true);
+    }
 
-        databaseHelper = new DatabaseHelper( MainActivity.this);
-        if (CheckNetworkConnectivity() && !CheckNetworkWifi()) {
+    @Override
+    protected void onSaveInstanceState(@NonNull Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("asked", asked);
+        state.putString("from", pickedFrom);
+        state.putString("to", pickedTo);
+    }
 
-            NetType.setText(GetNetworkType());
-            operator.setText(GetNetworkOperator());
-            GetCellInfo();
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        restart();
+    }
 
-            Thread t=new Thread(){
+    @Override
+    protected void onStop() {
+        started = false;
+        handler.removeCallbacks(tick);
+        super.onStop();
+    }
 
+    @Override
+    protected void onDestroy() {
+        io.execute(database::close);
+        io.shutdown();
+        super.onDestroy();
+    }
 
-                @Override
-                public void run(){
+    private void restart() {
+        handler.removeCallbacks(tick);
+        if (!started) return;
+        if (!allowed()) {
+            clearLive();
+            showNotice(R.string.need_location, R.string.allow, v -> askPermission());
+            if (!asked) {
+                asked = true;
+                askPermission();
+            }
+            return;
+        }
+        tick.run();
+    }
 
-                    while(!isInterrupted()){
+    private boolean allowed() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED;
+    }
 
-                        try {
-                            Thread.sleep(20000);  //1000ms = 1 sec
+    private boolean refusedBefore;
 
-                            runOnUiThread(new Runnable() {
+    private void askPermission() {
+        // After two refusals Android stops showing its dialog, so open the app's settings.
+        if (refusedBefore
+                && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null)));
+            return;
+        }
+        refusedBefore = true;
+        permission.launch(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION});
+    }
 
-                                @Override
-                                public void run() {
-                                    GetCellInfo();
-                                }
-                            });
+    private void measure() {
+        if (!allowed()) {
+            restart();
+            return;
+        }
+        if (!LocationManagerCompat.isLocationEnabled(getSystemService(LocationManager.class))) {
+            clearLive();
+            showNotice(R.string.location_off, R.string.turn_on,
+                    v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+            return;
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                telephony.requestCellInfoUpdate(getMainExecutor(),
+                        new TelephonyManager.CellInfoCallback() {
+                            @Override
+                            public void onCellInfo(@NonNull List<CellInfo> cells) {
+                                show(cells);
+                            }
 
-                        } catch (InterruptedException e) {
-                            e.printStackTrace();
-                        }
+                            @Override
+                            public void onError(int code, Throwable detail) {
+                                show(Collections.emptyList());
+                            }
+                        });
+            } else {
+                show(telephony.getAllCellInfo());
+            }
+        } catch (SecurityException | IllegalStateException | UnsupportedOperationException e) {
+            show(Collections.emptyList()); // permission just revoked, or no mobile radio
+        }
+    }
 
-                    }
-                }
-            };
+    private void show(List<CellInfo> cells) {
+        if (!started) return;
+        String now = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
+        Reading r = CellReader.read(cells, telephony.getNetworkOperatorName(), now);
+        if (r == null) {
+            clearLive();
+            showNotice(R.string.no_signal, 0, null);
+            return;
+        }
+        notice.setVisibility(View.GONE);
+        noticeButton.setVisibility(View.GONE);
+        power.setText(getString(R.string.dbm, number(r.dbm)));
+        type.setText(r.networkType);
+        operator.setText(Stats.displayName(r.operator));
+        snr.setText(r.snr == null ? getString(R.string.not_reported)
+                : getString(R.string.db, number(r.snr)));
+        Integer mhz = r.band == null ? null : Bands.megahertz(r.band);
+        band.setText(r.band == null ? getString(R.string.not_reported)
+                : mhz == null ? getString(R.string.band, r.band)
+                : getString(R.string.band_mhz, r.band, mhz));
+        cell.setText(r.cellId == null ? getString(R.string.not_reported) : String.valueOf(r.cellId));
+        time.setText(r.timestamp);
+        io.execute(() -> database.logData(r));
+        refresh(false);
+    }
 
-            t.start();
+    private void clearLive() {
+        power.setText(getString(R.string.dbm, "––"));
+        type.setText("––");
+        for (TextView v : new TextView[]{operator, snr, band, cell, time}) v.setText("––");
+    }
 
+    private void showNotice(int message, int action, View.OnClickListener onClick) {
+        notice.setText(message);
+        notice.setVisibility(View.VISIBLE);
+        noticeButton.setVisibility(action == 0 ? View.GONE : View.VISIBLE);
+        if (action != 0) noticeButton.setText(action);
+        noticeButton.setOnClickListener(onClick);
+    }
+
+    /** Reloads the dates and the charts together, so they always describe the same readings. */
+    private void refresh(boolean animate) {
+        String a = pickedFrom, b = pickedTo;
+        io.execute(() -> {
+            String[] range = database.getRange();
+            Stats stats = range == null ? null : new Stats(database.getReadings(
+                    a == null ? range[0] : a, b == null ? range[1] : b));
+            runOnUiThread(() -> {
+                // Skip a result that was overtaken by a newer pick.
+                if (isDestroyed() || !Objects.equals(a, pickedFrom)
+                        || !Objects.equals(b, pickedTo)) return;
+                from.setEnabled(range != null);
+                to.setEnabled(range != null);
+                empty.setVisibility(stats == null || stats.count == 0 ? View.VISIBLE : View.GONE);
+                empty.setText(range == null ? R.string.no_readings : R.string.no_readings_in_range);
+                if (range == null) return;
+                first = range[0];
+                latest = range[1];
+                from.setText(label(a == null ? first : a));
+                to.setText(label(b == null ? latest : b));
+                draw(stats, animate || !drawn);
+                drawn = true;
+            });
+        });
+    }
+
+    /** Asks for a day, then a time, for one end of the range. */
+    private void pick(boolean start) {
+        String current = start ? (pickedFrom == null ? first : pickedFrom)
+                : (pickedTo == null ? latest : pickedTo);
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(millis(current));
+        DatePickerDialog dates = new DatePickerDialog(this, (d, year, month, day) ->
+                new TimePickerDialog(this, (t, hour, minute) -> setRange(start,
+                        String.format(Locale.US, "%04d-%02d-%02d %02d:%02d",
+                                year, month + 1, day, hour, minute)),
+                        c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), true).show(),
+                c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH));
+        dates.getDatePicker().setMinDate(millis(first));
+        dates.getDatePicker().setMaxDate(millis(latest));
+        dates.show();
+    }
+
+    private void setRange(boolean start, String minute) {
+        // The first or latest reading is stored as null, so that end keeps following the history.
+        String a = start ? minute : (pickedFrom == null ? first : pickedFrom);
+        String b = start ? (pickedTo == null ? latest : pickedTo) : minute;
+        if (a.compareTo(b) > 0) { // picked the wrong way round
+            String swap = a;
+            a = b;
+            b = swap;
+        }
+        pickedFrom = a.compareTo(first) <= 0 ? null : a;
+        pickedTo = b.compareTo(latest) >= 0 ? null : b;
+        refresh(true);
+    }
+
+    private static long millis(String minute) {
+        try {
+            return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse(minute).getTime();
+        } catch (ParseException e) {
+            return System.currentTimeMillis();
+        }
+    }
+
+    private void draw(Stats s, boolean animate) {
+        int[] operatorColors = {getColor(R.color.chart_purple), getColor(R.color.chart_pink),
+                getColor(R.color.chart_coral)};
+        List<Float> values = new ArrayList<>();
+        List<Integer> colors = new ArrayList<>();
+        SpannableStringBuilder legend = new SpannableStringBuilder();
+        for (Map.Entry<String, Float> e : s.operatorShare.entrySet()) {
+            int color = operatorColors[values.size()];
+            values.add(e.getValue() / 100);
+            colors.add(color);
+            line(legend, color, e.getKey(), Math.round(e.getValue()) + "%");
+        }
+        donut(R.id.chartOperator).showShares(floats(values), ints(colors), animate);
+        legend(R.id.chartOperator, legend);
+
+        values.clear();
+        colors.clear();
+        legend = new SpannableStringBuilder();
+        for (Map.Entry<Integer, Float> e : s.generationShare.entrySet()) {
+            int color = generationColor(e.getKey());
+            values.add(e.getValue() / 100);
+            colors.add(color);
+            line(legend, color, e.getKey() == 0 ? getString(R.string.unknown) : e.getKey() + "G",
+                    Math.round(e.getValue()) + "%");
+        }
+        donut(R.id.chartNetwork).showShares(floats(values), ints(colors), animate);
+        legend(R.id.chartNetwork, legend);
+
+        legend = new SpannableStringBuilder();
+        if (s.averageSnr == null) {
+            donut(R.id.chartSnr).showGauges(new float[]{0}, new int[]{0}, "––", animate);
+            legend.append(getString(R.string.not_reported));
         } else {
-            //Type you are not connected to Mobile Network
-            Toast toast = Toast.makeText(getApplicationContext(),
-                    "You are not connected to Mobile Network",
-                    Toast.LENGTH_SHORT);
-            toast.show();
+            donut(R.id.chartSnr).showGauges(new float[]{fraction(s.averageSnr, -10, 30)},
+                    new int[]{getColor(R.color.chart_purple)}, number(Math.round(s.averageSnr)),
+                    animate);
+            legend.append(getString(R.string.snr_scale));
+        }
+        legend(R.id.chartSnr, legend);
 
+        values.clear();
+        colors.clear();
+        legend = new SpannableStringBuilder();
+        for (Map.Entry<Integer, Float> e : s.averagePower.entrySet()) {
+            int color = generationColor(e.getKey());
+            values.add(fraction(e.getValue(), -120, -50));
+            colors.add(color);
+            line(legend, color, e.getKey() + "G",
+                    getString(R.string.dbm, number(Math.round(e.getValue()))));
+        }
+        donut(R.id.chartPower).showGauges(floats(values), ints(colors), "", animate);
+        legend(R.id.chartPower, legend);
+    }
+
+    private int generationColor(int generation) {
+        switch (generation) {
+            case 5: return getColor(R.color.chart_amber);
+            case 4: return getColor(R.color.chart_purple);
+            case 3: return getColor(R.color.chart_pink);
+            case 2: return getColor(R.color.chart_coral);
+            default: return getColor(R.color.text_secondary);
         }
     }
 
-    public void drawPie(float p1,float p2) {
-        AnimatedPieView mAnimatedPieView = findViewById(R.id.animatedPieView);
-        AnimatedPieViewConfig config = new AnimatedPieViewConfig();
-        config.startAngle(-90)// Starting angle offset
-                .addData(new SimplePieInfo(p1, Color.parseColor("#58508d"), "Alfa")) //Data (bean that implements the IPieInfo interface)
-                .addData(new SimplePieInfo(p2, Color.parseColor("#bc5090"), "Touch")).drawText(true)
-                .duration(1200).textSize(40).pieRadius(150);// draw pie animation duration
-        config.selectListener(new OnPieSelectListener<IPieInfo>() {
-            @Override
-            public void onSelectPie(@NonNull IPieInfo pieInfo, boolean isFloatUp) {
-                Toast.makeText(MainActivity.this, pieInfo.getDesc() + " - " + pieInfo.getValue(), Toast.LENGTH_SHORT).show();
-            }
+    private static float fraction(float value, float low, float high) {
+        return Math.max(0.02f, Math.min(1, (value - low) / (high - low)));
+    }
+
+    private static void line(SpannableStringBuilder out, int color, String name, String value) {
+        if (out.length() > 0) out.append('\n');
+        int start = out.length();
+        out.append("● ");
+        out.setSpan(new ForegroundColorSpan(color), start, out.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.append(name).append(' ').append(value);
+    }
+
+    /** Uses a real minus sign, which lines up with the digits. */
+    private static String number(int value) {
+        return value < 0 ? "−" + -value : String.valueOf(value);
+    }
+
+    private static String label(String minute) {
+        return new SimpleDateFormat("d MMM HH:mm", Locale.getDefault())
+                .format(new Date(millis(minute)));
+    }
+
+    private static float[] floats(List<Float> list) {
+        float[] out = new float[list.size()];
+        for (int i = 0; i < out.length; i++) out[i] = list.get(i);
+        return out;
+    }
+
+    private static int[] ints(List<Integer> list) {
+        int[] out = new int[list.size()];
+        for (int i = 0; i < out.length; i++) out[i] = list.get(i);
+        return out;
+    }
+
+    private DonutView donut(int chart) {
+        return findViewById(chart).findViewById(R.id.donut);
+    }
+
+    private void legend(int chart, CharSequence text) {
+        TextView view = findViewById(chart).findViewById(R.id.legend);
+        view.setText(text);
+    }
+
+    private TextView row(int id, int label) {
+        View row = findViewById(id);
+        ((TextView) row.findViewById(R.id.label)).setText(label);
+        return row.findViewById(R.id.value);
+    }
+
+    /** Keeps the purple status bar of the original on phones that draw behind it. */
+    private void fitSystemBars() {
+        ((TextView) findViewById(R.id.chartOperator).findViewById(R.id.title)).setText(R.string.avg_op_time);
+        ((TextView) findViewById(R.id.chartNetwork).findViewById(R.id.title)).setText(R.string.avg_time);
+        ((TextView) findViewById(R.id.chartSnr).findViewById(R.id.title)).setText(R.string.avg_net_time);
+        ((TextView) findViewById(R.id.chartPower).findViewById(R.id.title)).setText(R.string.avg_sig_power);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        WindowInsetsControllerCompat bars =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(!night);
+        View statusBar = findViewById(R.id.statusBar);
+        View content = findViewById(R.id.content);
+        int bottom = content.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root), (v, insets) -> {
+            Insets i = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            statusBar.getLayoutParams().height = i.top;
+            statusBar.requestLayout();
+            content.setPadding(i.left, 0, i.right, bottom + i.bottom);
+            return insets;
         });
-
-// The following two sentences can be replace directly 'mAnimatedPieView.start (config); '
-        mAnimatedPieView.applyConfig(config);
-        mAnimatedPieView.start();
-
     }
-
-    public void drawPie2(float g2 , float g3, float g4) {
-        AnimatedPieView mAnimatedPieView = findViewById(R.id.animatedPieView2);
-        AnimatedPieViewConfig config = new AnimatedPieViewConfig();
-        config.startAngle(-90)// Starting angle offset
-                .addData(new SimplePieInfo(g4, Color.parseColor("#58508d"), "4G"))
-                .addData(new SimplePieInfo(g3, Color.parseColor("#bc5090"), "3G")) //Data (bean that implements the IPieInfo interface)
-                .addData(new SimplePieInfo(g2, Color.parseColor("#ff6361"), "2G")).drawText(true)
-                .duration(1200).textSize(40).pieRadius(150);// draw pie animation duration
-        config.selectListener(new OnPieSelectListener<IPieInfo>() {
-            @Override
-            public void onSelectPie(@NonNull IPieInfo pieInfo, boolean isFloatUp) {
-                Toast.makeText(MainActivity.this, pieInfo.getDesc() + " - " + pieInfo.getValue(), Toast.LENGTH_SHORT).show();
-            }
-        });
-
-// The following two sentences can be replace directly 'mAnimatedPieView.start (config); '
-        mAnimatedPieView.applyConfig(config);
-        mAnimatedPieView.start();
-
-    }
-
-    public void drawPie3(float avg) {
-        AnimatedPieView mAnimatedPieView = findViewById(R.id.animatedPieView3);
-        AnimatedPieViewConfig config = new AnimatedPieViewConfig();
-        config.startAngle(-90)// Starting angle offset
-                .addData(new SimplePieInfo(avg, Color.parseColor("#58508d"), "4G")).drawText(true)
-                .duration(1200).textSize(40).pieRadius(150);// draw pie animation duration
-        config.selectListener(new OnPieSelectListener<IPieInfo>() {
-            @Override
-            public void onSelectPie(@NonNull IPieInfo pieInfo, boolean isFloatUp) {
-                Toast.makeText(MainActivity.this, pieInfo.getDesc() + " - " + pieInfo.getValue(), Toast.LENGTH_SHORT).show();
-            }
-        });
-
-// The following two sentences can be replace directly 'mAnimatedPieView.start (config); '
-        mAnimatedPieView.applyConfig(config);
-        mAnimatedPieView.start();
-
-    }
-    public void drawPie4(float two, float three ,float four) {
-        AnimatedPieView mAnimatedPieView = findViewById(R.id.animatedPieView4);
-        AnimatedPieViewConfig config = new AnimatedPieViewConfig();
-        config.startAngle(-90)// Starting angle offset
-                .addData(new SimplePieInfo(two, Color.parseColor("#58508d"), "4G"))
-                .addData(new SimplePieInfo(three, Color.parseColor("#bc5090"), "3G")) //Data (bean that implements the IPieInfo interface)
-                .addData(new SimplePieInfo(four, Color.parseColor("#ff6361"), "2G")).drawText(true)
-                .duration(1200).textSize(40).pieRadius(150);// draw pie animation duration
-        config.selectListener(new OnPieSelectListener<IPieInfo>() {
-            @Override
-            public void onSelectPie(@NonNull IPieInfo pieInfo, boolean isFloatUp) {
-                Toast.makeText(MainActivity.this, pieInfo.getDesc() + " - " + pieInfo.getValue(), Toast.LENGTH_SHORT).show();
-            }
-        });
-
-// The following two sentences can be replace directly 'mAnimatedPieView.start (config); '
-        mAnimatedPieView.applyConfig(config);
-        mAnimatedPieView.start();
-
-    }
-
-//Checks if connected to any network or not
-
-    public Boolean CheckNetworkConnectivity() {
-        ConnectivityManager manager = (ConnectivityManager) getSystemService(ConnectivityManager.class);
-        Boolean bool = Objects.requireNonNull(manager.getNetworkInfo(ConnectivityManager.TYPE_MOBILE)).isConnectedOrConnecting();
-
-        return bool;
-    }
-    //Checks if connected to WIFI
-
-    public Boolean CheckNetworkWifi() {
-        ConnectivityManager manager = (ConnectivityManager) getSystemService(ConnectivityManager.class);
-        Boolean bool = Objects.requireNonNull(manager.getNetworkInfo(ConnectivityManager.TYPE_WIFI)).isConnectedOrConnecting();
-
-        return bool;
-    }
-//retrieves Network Operator Name
-
-    public String GetNetworkOperator() {
-        TelephonyManager manager = (TelephonyManager) getSystemService(TelephonyManager.class);
-        String carrierName = Objects.requireNonNull(manager.getNetworkOperatorName());
-        return carrierName;
-    }
-    //retrieves Network Type Name
-    public String GetNetworkType() {
-        TelephonyManager telephonyManager = (TelephonyManager)
-                getSystemService(Context.TELEPHONY_SERVICE);
-        int networkType = telephonyManager.getNetworkType();
-        switch (networkType) {
-            case TelephonyManager.NETWORK_TYPE_GSM:
-                return "GSM";
-            case TelephonyManager.NETWORK_TYPE_1xRTT:
-                return "1xRTT";
-            case TelephonyManager.NETWORK_TYPE_CDMA:
-                return "CDMA";
-            case TelephonyManager.NETWORK_TYPE_EDGE:
-                return "EDGE";
-            case TelephonyManager.NETWORK_TYPE_EHRPD:
-                return "eHRPD";
-            case TelephonyManager.NETWORK_TYPE_EVDO_0:
-                return "EVDO rev. 0";
-            case TelephonyManager.NETWORK_TYPE_EVDO_A:
-                return "EVDO rev. A";
-            case TelephonyManager.NETWORK_TYPE_EVDO_B:
-                return "EVDO rev. B";
-            case TelephonyManager.NETWORK_TYPE_GPRS:
-                return "GPRS";
-            case TelephonyManager.NETWORK_TYPE_HSDPA:
-                return "HSDPA";
-            case TelephonyManager.NETWORK_TYPE_HSPA:
-                return "HSPA";
-            case TelephonyManager.NETWORK_TYPE_HSPAP:
-                return "HSPA+";
-            case TelephonyManager.NETWORK_TYPE_HSUPA:
-                return "HSUPA";
-            case TelephonyManager.NETWORK_TYPE_IDEN:
-                return "iDen";
-            case TelephonyManager.NETWORK_TYPE_LTE:
-                return "LTE";
-            case TelephonyManager.NETWORK_TYPE_UMTS:
-                return "UMTS";
-            case TelephonyManager.NETWORK_TYPE_UNKNOWN:
-                return "Unknown";
-        }
-        return "New type of network";
-    }
-
-    @RequiresApi(api = Build.VERSION_CODES.JELLY_BEAN_MR1)
-
-//retrieves All Cell Related Information
-    public void GetCellInfo() {
-        TelephonyManager telephonyManager = (TelephonyManager) getSystemService(TELEPHONY_SERVICE);
-        Executor executor = new Executor() {
-            @Override
-            public void execute(Runnable command) {
-            }
-        };
-
-        TelephonyManager.CellInfoCallback callback = null;
-        //to work on Different APIs
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            callback = new TelephonyManager.CellInfoCallback() {
-                @Override
-                public void onCellInfo(@NonNull List<CellInfo> cellInfo) {
-                }
-            };
-        }
-        telephonyManager.requestCellInfoUpdate(executor, callback);
-        List<CellInfo> cellInfoList = telephonyManager.getAllCellInfo(); //List including all CellInfo retrieved
-
-        Log.d("List", String.valueOf(cellInfoList)); //for debugging, can be deleted
-
-        //If list is not empty
-        if (cellInfoList != null ) {
-
-            for (int i = 0; i < cellInfoList.size(); i++) { //retrieve all cellinfolist data
-
-                //LTE Cell Identity
-                if (cellInfoList.get(i) instanceof CellInfoLte && cellInfoList.get(i).isRegistered()) {
-                    CellSignalStrengthLte lte = ((CellInfoLte) cellInfoList.get(i)).getCellSignalStrength();
-                    CellInfoLte cellInfoLt = (CellInfoLte) cellInfoList.get(i);
-                    CellIdentityLte cellIdentityLte = cellInfoLt.getCellIdentity();
-
-                    int mCid = cellIdentityLte.getCi();
-                    int bw = cellInfoLt.getCellIdentity().getBandwidth();
-                    int snr = lte.getRssnr();
-                    String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-                    int NetworkStrength = lte.getDbm();
-
-                    snrtext.setText(String.valueOf(snr));
-                    textNetworkStrength.setText(String.valueOf(NetworkStrength) + " dB");
-                    frequency.setText(String.valueOf((bw)));
-                    time.setText(date);
-                    cell.setText(String.valueOf(mCid));
-                    // log to database
-                    databaseHelper.logData(GetNetworkOperator(),NetworkStrength,snr,GetNetworkType(),bw,mCid,date);
-                    loadSpinnerData();
-
-//                    Toast toast = Toast.makeText(getApplicationContext(),
-//                            "You are connected to LTE",
-//                            Toast.LENGTH_SHORT);
-//                    toast.show();
-//
-//                    Log.d("SNR", String.valueOf(snr));
-//                    Log.d("CID", String.valueOf(mCid));
-//                    //debugging
-
-                }
-                //GSM Cell Identity
-                else if (cellInfoList.get(i) instanceof CellInfoGsm && cellInfoList.get(i).isRegistered()) {
-                    CellSignalStrengthGsm gsm = ((CellInfoGsm) cellInfoList.get(i)).getCellSignalStrength();
-                    CellInfoGsm cellInfoGsm = (CellInfoGsm) cellInfoList.get(i);
-
-                    int NetworkStrength = gsm.getDbm(); //return signal strength in Db
-                    int mCid = cellInfoGsm.getCellIdentity().getCid();
-
-                    String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-
-                    snrtext.setText(String.valueOf("NONE"));
-                    textNetworkStrength.setText(String.valueOf(NetworkStrength));
-                    frequency.setText(String.valueOf(("NONE")));
-                    time.setText(date);
-                    cell.setText(String.valueOf(mCid));
-                    // log to database
-                    databaseHelper.logData(GetNetworkOperator(),NetworkStrength,100,GetNetworkType(),-1,mCid,date);
-                    loadSpinnerData();
-
-
-////debugging
-//                    Toast toast = Toast.makeText(getApplicationContext(),
-//                            "You are connected to GSM",
-//                            Toast.LENGTH_SHORT);
-//                    toast.show();
-
-                }
-                //CDMA Cell Identity
-                else if (cellInfoList.get(i) instanceof CellInfoCdma && cellInfoList.get(i).isRegistered()) {
-                    CellSignalStrengthCdma cdma = ((CellInfoCdma) cellInfoList.get(i)).getCellSignalStrength();
-                    CellInfoCdma cellInfoCdma = (CellInfoCdma) cellInfoList.get(i);
-
-
-                    int mCid = cellInfoCdma.getCellIdentity().getBasestationId();
-                    int NetworkStrength = cdma.getCdmaDbm(); //return signal strength in Db
-                    int snr = cdma.getEvdoSnr();
-                    String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-
-                    snrtext.setText(String.valueOf(snr));
-                    textNetworkStrength.setText(String.valueOf(NetworkStrength));
-                    frequency.setText(String.valueOf(("NONE")));
-                    time.setText(date);
-                    cell.setText(String.valueOf(mCid));
-                    // log to database
-                    databaseHelper.logData(GetNetworkOperator(),NetworkStrength,snr,GetNetworkType(),-1,mCid,date);
-                    loadSpinnerData();
-////debugging
-//                    Toast toast = Toast.makeText(getApplicationContext(),
-//                            "You are connected to CDMA",
-//                            Toast.LENGTH_SHORT);
-//                    toast.show();
-                }
-                //WCDMA Cell Identity
-                else if (cellInfoList.get(i) instanceof CellInfoWcdma && cellInfoList.get(i).isRegistered()) {
-                    CellSignalStrengthWcdma wcdma = ((CellInfoWcdma) cellInfoList.get(i)).getCellSignalStrength();
-                    CellInfoWcdma cellInfoWcdma = (CellInfoWcdma) cellInfoList.get(i);
-
-                    int mCid = cellInfoWcdma.getCellIdentity().getCid();
-                    int NetworkStrength =  wcdma.getDbm(); //return signal strength in Db
-                    //Freq Band = UARFCNx0.2 + Offset
-                    //https://www.rfwireless-world.com/Terminology/UMTS-UARFCN-to-frequency-conversion.html
-                    int UARFCN = cellInfoWcdma.getCellIdentity().getUarfcn();
-                    float bw = (float) (UARFCN*0.2);
-                    String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-
-                    snrtext.setText(String.valueOf("None"));
-                    textNetworkStrength.setText(String.valueOf(NetworkStrength));
-                    frequency.setText(String.valueOf((bw)));
-                    time.setText(date);
-                    cell.setText(String.valueOf(mCid));
-                    // log to database
-                    databaseHelper.logData(GetNetworkOperator(),NetworkStrength,100,GetNetworkType(),(int)bw,mCid,date);
-                    loadSpinnerData();
-////debugging
-//                    Toast toast = Toast.makeText(getApplicationContext(),
-//                            "You are connected to WCDMA",
-//                            Toast.LENGTH_SHORT);
-                }
-                //TD-SCDMA Cell Identity
-                else if (cellInfoList.get(i) instanceof CellInfoTdscdma) {
-                        CellSignalStrengthTdscdma tdscdma = ((CellInfoTdscdma) cellInfoList.get(i)).getCellSignalStrength();
-                        CellInfoTdscdma cellInfoTdscdma = (CellInfoTdscdma) cellInfoList.get(i);
-
-                        int mCid = cellInfoTdscdma.getCellIdentity().getCid();
-                        //Freq Band = UARFCNx0.2 + Offset
-                        //https://www.rfwireless-world.com/Terminology/UMTS-UARFCN-to-frequency-conversion.html
-                        int UARFCN = cellInfoTdscdma.getCellIdentity().getUarfcn();
-                        float bw = (float) (UARFCN * 0.2); //bandwidth using UAFCN to freq method
-                        int NetworkStrength = tdscdma.getDbm(); //return signal strength in Db
-                        // SINR Power is not found
-                    String date = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date());
-
-                        snrtext.setText(String.valueOf("NONE"));
-                        textNetworkStrength.setText(String.valueOf(NetworkStrength));
-                        frequency.setText(String.valueOf((bw)));
-                        time.setText(date);
-                        cell.setText(String.valueOf(mCid));
-                        // log to database
-                        databaseHelper.logData(GetNetworkOperator(),NetworkStrength,100,GetNetworkType(),(int)bw,mCid,date);
-                        loadSpinnerData();
-////debugging
-//                    Toast toast = Toast.makeText(getApplicationContext(),
-//                            "You are connected to TD-SCDMA",
-//                            Toast.LENGTH_SHORT);
-                }
-            }
-        }
-        else {
-            Toast toast = Toast.makeText(getApplicationContext(),
-                    "No Data to Display",
-                    Toast.LENGTH_SHORT);
-            toast.show();
-
-        }
-
-    }
-    /**
-     * Function to load the spinner data from SQLite database
-     * */
-    private void loadSpinnerData() {
-        // database handler
-        DatabaseHelper db = new DatabaseHelper(getApplicationContext());
-
-        // Spinner Drop down elements
-        List<String> lables = db.getAllLabels();
-
-        // Creating adapter for spinner
-        ArrayAdapter<String> dataAdapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_spinner_item, lables);
-
-        // Drop down layout style - list view with radio button
-        dataAdapter
-                .setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-
-        // attaching data adapter to spinner
-        spinner.setAdapter(dataAdapter);
-        spinner2.setAdapter(dataAdapter);
-    }
-
-
 }

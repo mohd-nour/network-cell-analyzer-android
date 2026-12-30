@@ -9,18 +9,18 @@ import android.database.sqlite.SQLiteOpenHelper;
 import java.util.ArrayList;
 import java.util.List;
 
-public class DatabaseHelper extends SQLiteOpenHelper{
-    // Database and table name
+public class DatabaseHelper extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "nca_db";
     private static final String TABLE_NAME = "logs_table";
+    private static final int VERSION = 2;
 
-    DatabaseHelper(Context context){
-       super(context, DATABASE_NAME, null, 1 );
+    DatabaseHelper(Context context) {
+        super(context, DATABASE_NAME, null, VERSION);
     }
+
     @Override
     public void onCreate(SQLiteDatabase db) {
-        //Creating SQLite table
-        String createTable = "create table " + TABLE_NAME +
+        db.execSQL("create table " + TABLE_NAME +
                 "(id INTEGER PRIMARY KEY, " +
                 "operator TEXT, " +
                 "signalPower INTEGER, " +
@@ -28,136 +28,61 @@ public class DatabaseHelper extends SQLiteOpenHelper{
                 "networkType TEXT, " +
                 "freqBand INTEGER, " +
                 "cellid INTEGER, " +
-                "timestamp TEXT)";
-        db.execSQL(createTable);
+                "timestamp TEXT)");
+        createIndex(db);
     }
 
     @Override
-    public void onUpgrade(SQLiteDatabase db, int i, int i1) {
-        //Drop if existing already
-        db.execSQL("DROP TABLE IF EXISTS "+ TABLE_NAME);
-        onCreate(db);
-    }
-    public boolean logData(String operator, int signalPower,int sinr, String networkType, int freqBand, int cellId, String timeStamp ){
-        // writing to db table
-        SQLiteDatabase sqLiteDatabase = this.getWritableDatabase();
-        ContentValues contentValues = new ContentValues();
-        contentValues.put("operator",operator);
-        contentValues.put("signalPower",signalPower);
-        contentValues.put("sinr",sinr);
-        contentValues.put("networkType",networkType);
-        contentValues.put("freqBand",freqBand);
-        contentValues.put("cellid",cellId);
-        contentValues.put("timestamp",timeStamp);
-        sqLiteDatabase.insert(TABLE_NAME, null, contentValues );
-        return true;
-
-    }
-
-    public List<String> getAllLabels(){
-        List<String> labels = new ArrayList<String>();
-
-        // Select All Query
-        String selectQuery = "SELECT  timestamp FROM " + TABLE_NAME;
-
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery, null);
-
-        // looping through all rows and adding to list
-        if (cursor.moveToFirst()) {
-            do {
-                labels.add(cursor.getString(0));
-            } while (cursor.moveToNext());
-        }
-
-        // closing connection
-        cursor.close();
-        db.close();
-
-        // returning lables
-        return labels;
-    }
-    public float alfaPercent(String date1, String date2){
-        String selectQuery1 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"operator ='alfa'";
-        String selectQuery2 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        Cursor cursor2 = db.rawQuery(selectQuery2, null);
-        float alfa= cursor.getCount();
-        float total= cursor2.getCount();
-        float alfapercentage = (alfa/total)*100;
-        return (float) alfapercentage;
-    }
-    public float twogPercent(String date1, String date2){
-        String selectQuery1 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='EDGE'";
-        String selectQuery2 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        Cursor cursor2 = db.rawQuery(selectQuery2, null);
-        float twog= cursor.getCount();
-        float total= cursor2.getCount();
-        float twogPercent = (twog/total)*100;
-        return (float) twogPercent;
-    }
-    public float threegPercent(String date1, String date2){
-        String selectQuery1 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='HSPA+'";
-        String selectQuery3 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='HSUPA'";
-        String selectQuery4 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='UMTS'";
-        String selectQuery2 = "SELECT operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        Cursor cursor3 = db.rawQuery(selectQuery3,null);
-        Cursor cursor4 = db.rawQuery(selectQuery4,null);
-        Cursor cursor2 = db.rawQuery(selectQuery2, null);
-        float threeg= cursor.getCount() + cursor3.getCount()+ cursor4.getCount();
-        float total= cursor2.getCount();
-        float threegPercent = (threeg/total)*100;
-        return (float) threegPercent;
-    }
-
-    public float twogSigPower(String date1, String date2){
-        String selectQuery1 = "SELECT avg(signalPower)operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='EDGE'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        if(cursor != null && cursor.getCount() > 0 ){
-            cursor.moveToFirst();
-            float twog= cursor.getFloat(0);
-            return (float) twog;
-        }else{
-            return (float) 0;
+    public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        if (oldVersion < 2) {
+            // 1.0 saved 2147483647 or 100 when there was no SNR, and bandwidth as the band.
+            db.execSQL("UPDATE " + TABLE_NAME + " SET sinr = NULL WHERE sinr IN (2147483647, 100)");
+            db.execSQL("UPDATE " + TABLE_NAME + " SET freqBand = NULL");
+            db.execSQL("DELETE FROM " + TABLE_NAME + " WHERE signalPower >= 0");
+            createIndex(db);
         }
     }
-    public float threegSigPower(String date1, String date2){
-        String selectQuery1 = "SELECT avg(signalPower)operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='HSPA' OR networkType ='HSUPA' OR networkType ='HSPA+'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        if ( cursor != null && cursor.getCount() > 0 ) {
-            cursor.moveToFirst();
-            float threeg = cursor.getFloat(0);
-            return (float) threeg;
-        }else {return (float) 0;}
-    }
-    public float fourgSigPower(String date1, String date2){
-        String selectQuery1 = "SELECT avg(signalPower)operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='LTE'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        if( cursor != null && cursor.getCount() > 0 ){
-            cursor.moveToFirst();
-            float fourg= cursor.getFloat(0);
-            return (float) fourg;
-        } else {return (float) 0;}
 
-    }
-    public float averageSnr(String date1, String date2){
-        String selectQuery1 = "SELECT avg(sinr)operator FROM " + TABLE_NAME + " WHERE timestamp BETWEEN " + "'"+ date1 + "'"+" AND "+ "'" + date2 + "'" + " AND " +"networkType ='LTE'";
-        SQLiteDatabase db = this.getReadableDatabase();
-        Cursor cursor = db.rawQuery(selectQuery1, null);
-        if( cursor != null && cursor.getCount() > 0 ){
-            cursor.moveToFirst();
-            float avg= cursor.getFloat(0);
-            return (float) avg;
-        } else {return (float) 0;}
-
+    private void createIndex(SQLiteDatabase db) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS logs_time ON " + TABLE_NAME + "(timestamp)");
     }
 
+    public void logData(Reading r) {
+        ContentValues values = new ContentValues();
+        values.put("operator", r.operator);
+        values.put("signalPower", r.dbm);
+        values.put("sinr", r.snr);
+        values.put("networkType", r.networkType);
+        values.put("freqBand", r.band);
+        values.put("cellid", r.cellId);
+        values.put("timestamp", r.timestamp);
+        getWritableDatabase().insert(TABLE_NAME, null, values);
+    }
+
+    /** The first and last minute with a reading, as "yyyy-MM-dd HH:mm", or null when empty. */
+    public String[] getRange() {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT substr(MIN(timestamp), 1, 16), " +
+                "substr(MAX(timestamp), 1, 16) FROM " + TABLE_NAME, null)) {
+            c.moveToFirst();
+            return c.isNull(0) ? null : new String[]{c.getString(0), c.getString(1)};
+        }
+    }
+
+    /** Readings from the start of one minute to the end of another. The order does not matter. */
+    public List<Reading> getReadings(String minuteA, String minuteB) {
+        boolean ordered = minuteA.compareTo(minuteB) <= 0;
+        String[] range = {(ordered ? minuteA : minuteB) + ":00", (ordered ? minuteB : minuteA) + ":59"};
+        List<Reading> readings = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT operator, signalPower, sinr, " +
+                "networkType, freqBand, cellid, timestamp FROM " + TABLE_NAME +
+                " WHERE timestamp BETWEEN ? AND ? ORDER BY timestamp", range)) {
+            while (c.moveToNext()) {
+                readings.add(new Reading(c.getString(0), c.getInt(1),
+                        c.isNull(2) ? null : (Integer) c.getInt(2), c.getString(3),
+                        c.isNull(4) ? null : (Integer) c.getInt(4),
+                        c.isNull(5) ? null : (Long) c.getLong(5), c.getString(6)));
+            }
+        }
+        return readings;
+    }
 }
